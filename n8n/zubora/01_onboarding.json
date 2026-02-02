@@ -1,0 +1,159 @@
+{
+    "name": "Zubora_01_Onboarding",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "zubora-onboarding",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "webhookId": "zubora-onboarding"
+        },
+        {
+            "parameters": {
+                "functionCode": "// Prepare data for Common Users\nconst input = $input.item.json;\n\nreturn {\n  json: {\n    line_user_id: input.line_user_id,\n    display_name: input.display_name,\n    is_zubora_active: true,\n    data_payload: input // Pass-through for next step\n  }\n};"
+            },
+            "name": "Format Common User",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "upsert",
+                "table": "common_users",
+                "columns": "line_user_id, display_name, is_zubora_active",
+                "conflictColumns": "line_user_id",
+                "additionalFields": {}
+            },
+            "name": "Upsert Common User",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Prepare data for Zubora Users\nconst commonUser = $input.item.json;\n// We need to retrieve the original payload from the previous node context or strict flow\n// But 'Upsert Common User' output replaces the item.\n// However, we passed 'data_payload' into the node. n8n's Supabase Upsert usually returns the inserted row.\n// It might LOSE the extra fields we passed in connection.\n// Strategy: Use $node to reference the Webhook data directly.\n\nconst webhookData = $node['Webhook'].json;\n\nreturn {\n  json: {\n    user_id: commonUser.user_id,\n    cooking_skill_level: webhookData.cooking_skill_level,\n    recipe_complexity: webhookData.recipe_complexity,\n    servings_per_cook: webhookData.servings_per_cook,\n    purpose: webhookData.goals, // 'goals' mapped to 'purpose' (Array)\n    dislike_foods: webhookData.disliked_ingredients, // Mapped to 'dislike_foods'\n    shopping_frequency: webhookData.delivery_schedule // Mapped to 'shopping_frequency'\n  }\n};"
+            },
+            "name": "Format Zubora User",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                850,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "upsert",
+                "table": "zubora_users",
+                "columns": "user_id, cooking_skill_level, recipe_complexity, servings_per_cook, purpose, dislike_foods, shopping_frequency",
+                "conflictColumns": "user_id",
+                "additionalFields": {}
+            },
+            "name": "Upsert Zubora User",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                300
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={\"success\": true, \"message\": \"User preferences saved successfully\"}"
+            },
+            "name": "Respond Success",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1250,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Format Common User",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Common User": {
+            "main": [
+                [
+                    {
+                        "node": "Upsert Common User",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Upsert Common User": {
+            "main": [
+                [
+                    {
+                        "node": "Format Zubora User",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Zubora User": {
+            "main": [
+                [
+                    {
+                        "node": "Upsert Zubora User",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Upsert Zubora User": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

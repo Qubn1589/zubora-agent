@@ -1,0 +1,135 @@
+{
+    "name": "01_LINE_Friend_Add_to_Supabase",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "webhook",
+                "options": {}
+            },
+            "name": "LINE Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "webhookId": "line-webhook-id"
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$node[\"LINE Webhook\"].json[\"body\"][\"events\"][0][\"type\"]}}",
+                            "value2": "follow"
+                        }
+                    ]
+                }
+            },
+            "name": "Is Follow Event?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "url": "={{'https://api.line.me/v2/bot/profile/' + $node[\"LINE Webhook\"].json[\"body\"][\"events\"][0][\"source\"][\"userId\"]}}",
+                "authentication": "headerAuth",
+                "headerAuth": {
+                    "name": "Authorization",
+                    "value": "Bearer YOUR_LINE_CHANNEL_ACCESS_TOKEN"
+                }
+            },
+            "name": "Get User Profile",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 1,
+            "position": [
+                650,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "tableId": "app_users",
+                "operation": "upsert",
+                "columns": "line_user_id, display_name",
+                "updateKey": "line_user_id"
+            },
+            "name": "Upsert to Supabase",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                850,
+                200
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIALS_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "return {\n  json: {\n    line_user_id: $node[\"LINE Webhook\"].json[\"body\"][\"events\"][0][\"source\"][\"userId\"],\n    display_name: $node[\"Get User Profile\"].json[\"displayName\"]\n  }\n};"
+            },
+            "name": "Format Data",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                750,
+                200
+            ]
+        }
+    ],
+    "connections": {
+        "LINE Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Is Follow Event?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Is Follow Event?": {
+            "main": [
+                [
+                    {
+                        "node": "Get User Profile",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get User Profile": {
+            "main": [
+                [
+                    {
+                        "node": "Format Data",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Data": {
+            "main": [
+                [
+                    {
+                        "node": "Upsert to Supabase",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

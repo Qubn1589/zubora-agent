@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LIFF App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+  <div id="app">
+    <header class="app-header">
+      <h1>Welcome</h1>
+      <p id="liff-status">Initializing LIFF...</p>
+    </header>
+
+    <main class="glass-card">
+      <div class="form-container">
+        <!-- Replace the src with your actual Google Form Embed URL -->
+        <iframe src="https://docs.google.com/forms/d/e/1FAIpQLSdb7yA6g0qZ5WK2y2yZ_4/viewform?embedded=true" width="100%"
+          height="640" frameborder="0" marginheight="0" marginwidth="0" title="Google Form">
+          Loading…
+        </iframe>
+      </div>
+    </main>
+
+    <footer class="app-footer">
+      <p>Powered by Antigravity</p>
+    </footer>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+
+</html>

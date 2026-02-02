@@ -1,0 +1,256 @@
+{
+    "name": "Zubora_02_Generate_Menu",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "cronExpression",
+                            "expression": "0 9 * * 0"
+                        }
+                    ]
+                }
+            },
+            "name": "Weekly Schedule (Sunday 9AM)",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "getAll",
+                "table": "v_zubora_active_users",
+                "returnAll": true,
+                "filterType": "string",
+                "filterString": "shopping_frequency=eq.weekly"
+            },
+            "name": "Get Weekly Users",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "batchSize": 1
+            },
+            "name": "Loop Users",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "functionCode": "// Build Spoonacular API parameters based on user preferences\nconst user = $input.item.json;\n\n// Map recipe_complexity to maxReadyTime\nlet maxReadyTime = 30;\nif (user.recipe_complexity === 'quick') maxReadyTime = 15;\nif (user.recipe_complexity === 'elaborate') maxReadyTime = 120;\n\n// Map purpose (goals) to diet\nlet diet = '';\nif (user.purpose && user.purpose.includes('diet')) diet = 'low-calorie';\nif (user.purpose && user.purpose.includes('muscle')) diet = 'high-protein';\n\n// Build exclude ingredients string (from dislike_foods)\nconst excludeIngredients = (user.dislike_foods || []).join(',');\n\nreturn {\n  json: {\n    user_id: user.user_id,\n    line_user_id: user.line_user_id,\n    display_name: user.display_name,\n    servings: user.servings_per_cook || 1,\n    maxReadyTime: maxReadyTime,\n    diet: diet,\n    excludeIngredients: excludeIngredients\n  }\n};"
+            },
+            "name": "Build API Params",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                850,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://api.spoonacular.com/mealplanner/generate",
+                "authentication": "genericCredentialType",
+                "genericAuthType": "httpQueryAuth",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "timeFrame",
+                            "value": "week"
+                        },
+                        {
+                            "name": "targetCalories",
+                            "value": "2000"
+                        },
+                        {
+                            "name": "diet",
+                            "value": "={{$node[\"Build API Params\"].json[\"diet\"]}}"
+                        },
+                        {
+                            "name": "exclude",
+                            "value": "={{$node[\"Build API Params\"].json[\"excludeIngredients\"]}}"
+                        }
+                    ]
+                }
+            },
+            "name": "Spoonacular Generate Meal Plan",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1050,
+                300
+            ],
+            "credentials": {
+                "httpQueryAuth": {
+                    "id": "YOUR_SPOONACULAR_CREDENTIAL_ID",
+                    "name": "Spoonacular API Key"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Extract meals from Spoonacular response and format for DB/LINE\nconst user = $node['Build API Params'].json;\nconst mealPlan = $input.item.json;\n\nconst meals = [];\nconst days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];\n\ndays.forEach((day, index) => {\n  if (mealPlan.week && mealPlan.week[day]) {\n    mealPlan.week[day].meals.forEach(meal => {\n      meals.push({\n        user_id: user.user_id,\n        target_date: new Date(Date.now() + (index * 24 * 60 * 60 * 1000)).toISOString().split('T')[0],\n        meal_type: meal.slot === 1 ? 'breakfast' : meal.slot === 2 ? 'lunch' : 'dinner',\n        recipe_title: meal.title,\n        recipe_id: meal.id.toString(),\n        recipe_url: meal.sourceUrl || `https://spoonacular.com/recipes/${meal.id}`,\n        image_url: `https://webknox.com/recipeImages/${meal.id}-556x370.jpg`,\n        status: 'PLANNED'\n      });\n    });\n  }\n});\n\n// Also prepare LINE message\nlet lineMessage = `🍳 今週の献立\\n\\n`;\ndays.forEach((day, index) => {\n  if (mealPlan.week && mealPlan.week[day]) {\n    const dayNames = ['月', '火', '水', '木', '金', '土', '日'];\n    lineMessage += `【${dayNames[index]}曜日】\\n`;\n    mealPlan.week[day].meals.forEach(meal => {\n      lineMessage += `・${meal.title}\\n`;\n    });\n    lineMessage += '\\n';\n  }\n});\n\nreturn {\n  json: {\n    line_user_id: user.line_user_id,\n    meals: meals,\n    lineMessage: lineMessage,\n    nutrients: mealPlan.week ? Object.values(mealPlan.week)[0].nutrients : null\n  }\n};"
+            },
+            "name": "Format Response",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                1250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "insert",
+                "table": "meal_plans",
+                "columns": "user_id, target_date, meal_type, recipe_title, recipe_id, recipe_url, image_url, status"
+            },
+            "name": "Save Meal Plans",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                1450,
+                200
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "url": "https://api.line.me/v2/bot/message/push",
+                "authentication": "headerAuth",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer YOUR_LINE_CHANNEL_ACCESS_TOKEN"
+                        },
+                        {
+                            "name": "Content-Type",
+                            "value": "application/json"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "to",
+                            "value": "={{$node[\"Format Response\"].json[\"line_user_id\"]}}"
+                        },
+                        {
+                            "name": "messages",
+                            "value": "=[{\"type\": \"text\", \"text\": \"{{$node[\"Format Response\"].json[\"lineMessage\"]}}\"}]"
+                        }
+                    ]
+                }
+            },
+            "name": "Send LINE Message",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1450,
+                400
+            ]
+        }
+    ],
+    "connections": {
+        "Weekly Schedule (Sunday 9AM)": {
+            "main": [
+                [
+                    {
+                        "node": "Get Weekly Users",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Weekly Users": {
+            "main": [
+                [
+                    {
+                        "node": "Loop Users",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Loop Users": {
+            "main": [
+                [
+                    {
+                        "node": "Build API Params",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Build API Params": {
+            "main": [
+                [
+                    {
+                        "node": "Spoonacular Generate Meal Plan",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Spoonacular Generate Meal Plan": {
+            "main": [
+                [
+                    {
+                        "node": "Format Response",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Format Response": {
+            "main": [
+                [
+                    {
+                        "node": "Save Meal Plans",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Send LINE Message",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

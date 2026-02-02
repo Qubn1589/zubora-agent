@@ -1,0 +1,237 @@
+{
+    "name": "Zubora_03_Generate_Shopping_List",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "zubora-shopping-list",
+                "responseMode": "responseNode",
+                "options": {}
+            },
+            "name": "Webhook",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "webhookId": "zubora-shopping-list"
+        },
+        {
+            "parameters": {
+                "operation": "getAll",
+                "table": "meal_plans",
+                "returnAll": false,
+                "limit": 21,
+                "filterType": "string",
+                "filterString": "user_id=eq.{{$json[\"user_id\"]}}&status=eq.PLANNED"
+            },
+            "name": "Get Planned Meals",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Collect all recipe IDs\nconst meals = $input.all();\nconst recipeIds = meals.map(m => m.json.recipe_id).filter(id => id).join(',');\n\nreturn {\n  json: {\n    recipeIds: recipeIds,\n    user_id: meals[0]?.json.user_id,\n    line_user_id: $node['Webhook'].json.line_user_id\n  }\n};"
+            },
+            "name": "Collect Recipe IDs",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://api.spoonacular.com/recipes/informationBulk",
+                "authentication": "genericCredentialType",
+                "genericAuthType": "httpQueryAuth",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "ids",
+                            "value": "={{$json[\"recipeIds\"]}}"
+                        },
+                        {
+                            "name": "includeNutrition",
+                            "value": "false"
+                        }
+                    ]
+                }
+            },
+            "name": "Get Recipe Details",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                850,
+                300
+            ],
+            "credentials": {
+                "httpQueryAuth": {
+                    "id": "YOUR_SPOONACULAR_CREDENTIAL_ID",
+                    "name": "Spoonacular API Key"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Aggregate ingredients from all recipes\nconst recipes = $input.item.json;\nconst ingredientMap = {};\n\nrecipes.forEach(recipe => {\n  if (recipe.extendedIngredients) {\n    recipe.extendedIngredients.forEach(ing => {\n      const key = ing.name.toLowerCase();\n      if (ingredientMap[key]) {\n        ingredientMap[key].amount += ing.amount;\n      } else {\n        ingredientMap[key] = {\n          item: ing.name,\n          amount: ing.amount,\n          unit: ing.unit,\n          checked: false\n        };\n      }\n    });\n  }\n});\n\nconst items = Object.values(ingredientMap);\n\n// Format for LINE message\nlet lineMessage = '🛒 今週の買い物リスト\\n\\n';\nitems.forEach((item, i) => {\n  const amount = item.amount ? `${Math.round(item.amount * 10) / 10}${item.unit}` : '';\n  lineMessage += `☐ ${item.item} ${amount}\\n`;\n});\n\nreturn {\n  json: {\n    user_id: $node['Collect Recipe IDs'].json.user_id,\n    line_user_id: $node['Collect Recipe IDs'].json.line_user_id,\n    items: items,\n    lineMessage: lineMessage\n  }\n};"
+            },
+            "name": "Aggregate Ingredients",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "insert",
+                "table": "shopping_lists",
+                "columns": "user_id, items, status"
+            },
+            "name": "Save Shopping List",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                1250,
+                200
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "url": "https://api.line.me/v2/bot/message/push",
+                "authentication": "headerAuth",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer YOUR_LINE_CHANNEL_ACCESS_TOKEN"
+                        },
+                        {
+                            "name": "Content-Type",
+                            "value": "application/json"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "specifyBody": "json",
+                "jsonBody": "={\n  \"to\": \"{{$json[\"line_user_id\"]}}\",\n  \"messages\": [{\"type\": \"text\", \"text\": \"{{$json[\"lineMessage\"]}}\"}]\n}"
+            },
+            "name": "Send LINE Message",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1250,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "respondWith": "json",
+                "responseBody": "={\"success\": true, \"itemCount\": {{$json[\"items\"].length}}}"
+            },
+            "name": "Respond Success",
+            "type": "n8n-nodes-base.respondToWebhook",
+            "typeVersion": 1,
+            "position": [
+                1450,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook": {
+            "main": [
+                [
+                    {
+                        "node": "Get Planned Meals",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Planned Meals": {
+            "main": [
+                [
+                    {
+                        "node": "Collect Recipe IDs",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Collect Recipe IDs": {
+            "main": [
+                [
+                    {
+                        "node": "Get Recipe Details",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Recipe Details": {
+            "main": [
+                [
+                    {
+                        "node": "Aggregate Ingredients",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Aggregate Ingredients": {
+            "main": [
+                [
+                    {
+                        "node": "Save Shopping List",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Send LINE Message",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Save Shopping List": {
+            "main": [
+                [
+                    {
+                        "node": "Respond Success",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

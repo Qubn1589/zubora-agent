@@ -1,0 +1,280 @@
+{
+    "name": "Zubora_04_Scheduled_Shopping",
+    "nodes": [
+        {
+            "parameters": {
+                "rule": {
+                    "interval": [
+                        {
+                            "field": "cronExpression",
+                            "expression": "0 10 * * 0,2,4"
+                        }
+                    ]
+                }
+            },
+            "name": "Schedule Trigger",
+            "type": "n8n-nodes-base.scheduleTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "notes": "Runs every Sun, Tue, Thu at 10:00 AM"
+        },
+        {
+            "parameters": {
+                "operation": "getAll",
+                "table": "v_zubora_active_users",
+                "returnAll": true,
+                "filterType": "string",
+                "filterString": "shopping_frequency=eq.3_times_week"
+            },
+            "name": "Get Tri-Weekly Users",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "batchSize": 1
+            },
+            "name": "Loop Users",
+            "type": "n8n-nodes-base.splitInBatches",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "functionCode": "// Determine date range based on current day\nconst days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];\nconst now = new Date();\nconst dayName = days[now.getDay()];\n\nlet targetDays = [];\n// Sunday -> Buy for Mon (1), Tue (2)\n// Tuesday -> Buy for Wed (3), Thu (4)\n// Thursday -> Buy for Fri (5), Sat (6), Sun (0)\n\n// We need to calculate target dates relative to today\n// Since this runs on the day OF the shopping, the target meals start ostensibly 'tomorrow' or 'today' depending on logic.\n// Assuming 'Sunday 10AM' is for 'Mon/Tue' meals.\n\nconst targets = [];\nif (dayName === 'Sunday') {\n    // +1 (Mon), +2 (Tue)\n    targets.push(new Date(now.getTime() + 1 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);\n    targets.push(new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);\n} else if (dayName === 'Tuesday') {\n    // +1 (Wed), +2 (Thu)\n    targets.push(new Date(now.getTime() + 1 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);\n    targets.push(new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);\n} else if (dayName === 'Thursday') {\n    // +1 (Fri), +2 (Sat), +3 (Sun)\n    targets.push(new Date(now.getTime() + 1 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);\n    targets.push(new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);\n    targets.push(new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);\n}\n\nreturn {\n  json: {\n    user_id: $input.item.json.user_id,\n    line_user_id: $input.item.json.line_user_id,\n    targetDates: targets\n  }\n};"
+            },
+            "name": "Calculate Date Range",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                850,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "getAll",
+                "table": "meal_plans",
+                "returnAll": true,
+                "filterType": "string",
+                "filterString": "user_id=eq.{{$json[\"user_id\"]}}&status=eq.PLANNED"
+            },
+            "name": "Fetch Planned Meals",
+            "type": "n8n-nodes-base.supabase",
+            "typeVersion": 1,
+            "position": [
+                1050,
+                300
+            ],
+            "credentials": {
+                "supabaseApi": {
+                    "id": "YOUR_SUPABASE_CREDENTIAL_ID",
+                    "name": "Supabase account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Filter meals specifically for the target dates\n// The Supabase 'Fetch Planned Meals' just got ALL planned meals for the user to keep the query simple (or we could use 'in' filter if supported properly in n8n UI, but JS filtering is safer for array logic)\n\nconst targetDates = $node['Calculate Date Range'].json.targetDates;\nconst allMeals = $input.all().map(item => item.json);\n\nconst targetMeals = allMeals.filter(meal => targetDates.includes(meal.target_date));\n\nif (targetMeals.length === 0) {\n    return []; // Stop execution for this branch if no meals found\n}\n\nconst recipeIds = targetMeals.map(m => m.recipe_id).filter(id => id).join(',');\n\nreturn {\n  json: {\n    recipeIds: recipeIds,\n    user_id: $node['Calculate Date Range'].json.user_id,\n    line_user_id: $node['Calculate Date Range'].json.line_user_id,\n    targetDates: targetDates\n  }\n};"
+            },
+            "name": "Filter Meals & Get IDs",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                1250,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "method": "GET",
+                "url": "https://api.spoonacular.com/recipes/informationBulk",
+                "authentication": "genericCredentialType",
+                "genericAuthType": "httpQueryAuth",
+                "sendQuery": true,
+                "queryParameters": {
+                    "parameters": [
+                        {
+                            "name": "ids",
+                            "value": "={{$json[\"recipeIds\"]}}"
+                        },
+                        {
+                            "name": "includeNutrition",
+                            "value": "false"
+                        }
+                    ]
+                }
+            },
+            "name": "Get Recipe Details",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1450,
+                300
+            ],
+            "credentials": {
+                "httpQueryAuth": {
+                    "id": "YOUR_SPOONACULAR_CREDENTIAL_ID",
+                    "name": "Spoonacular API Key"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Aggregate ingredients\nconst recipes = $input.item.json;\nconst ingredientMap = {};\n\nrecipes.forEach(recipe => {\n  if (recipe.extendedIngredients) {\n    recipe.extendedIngredients.forEach(ing => {\n      const key = ing.name.toLowerCase();\n      if (ingredientMap[key]) {\n        ingredientMap[key].amount += ing.amount;\n      } else {\n        ingredientMap[key] = {\n          item: ing.name,\n          amount: ing.amount,\n          unit: ing.unit,\n          checked: false\n        };\n      }\n    });\n  }\n});\n\nconst items = Object.values(ingredientMap);\n\n// Format for LINE message\n// Determine header based on range\nconst dates = $node['Filter Meals & Get IDs'].json.targetDates;\nconst start = dates[0];\nconst end = dates[dates.length - 1];\n\nlet lineMessage = `🛒 買い物リスト (${start} ~ ${end})\\n\\n`;\nitems.forEach((item, i) => {\n  const amount = item.amount ? `${Math.round(item.amount * 10) / 10}${item.unit}` : '';\n  lineMessage += `☐ ${item.item} ${amount}\\n`;\n});\n\nreturn {\n  json: {\n    user_id: $node['Filter Meals & Get IDs'].json.user_id,\n    line_user_id: $node['Filter Meals & Get IDs'].json.line_user_id,\n    items: items,\n    lineMessage: lineMessage\n  }\n};"
+            },
+            "name": "Aggregate Ingredients",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                1650,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "url": "https://api.line.me/v2/bot/message/push",
+                "authentication": "headerAuth",
+                "sendHeaders": true,
+                "headerParameters": {
+                    "parameters": [
+                        {
+                            "name": "Authorization",
+                            "value": "Bearer YOUR_LINE_CHANNEL_ACCESS_TOKEN"
+                        },
+                        {
+                            "name": "Content-Type",
+                            "value": "application/json"
+                        }
+                    ]
+                },
+                "sendBody": true,
+                "bodyParameters": {
+                    "parameters": [
+                        {
+                            "name": "to",
+                            "value": "={{$json[\"line_user_id\"]}}"
+                        },
+                        {
+                            "name": "messages",
+                            "value": "=[{\"type\": \"text\", \"text\": \"{{$json[\"lineMessage\"]}}\"}]"
+                        }
+                    ]
+                }
+            },
+            "name": "Send LINE Message",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 3,
+            "position": [
+                1850,
+                300
+            ]
+        }
+    ],
+    "connections": {
+        "Schedule Trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Get Tri-Weekly Users",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Tri-Weekly Users": {
+            "main": [
+                [
+                    {
+                        "node": "Loop Users",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Loop Users": {
+            "main": [
+                [
+                    {
+                        "node": "Calculate Date Range",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Calculate Date Range": {
+            "main": [
+                [
+                    {
+                        "node": "Fetch Planned Meals",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Fetch Planned Meals": {
+            "main": [
+                [
+                    {
+                        "node": "Filter Meals & Get IDs",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Filter Meals & Get IDs": {
+            "main": [
+                [
+                    {
+                        "node": "Get Recipe Details",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Get Recipe Details": {
+            "main": [
+                [
+                    {
+                        "node": "Aggregate Ingredients",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Aggregate Ingredients": {
+            "main": [
+                [
+                    {
+                        "node": "Send LINE Message",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}

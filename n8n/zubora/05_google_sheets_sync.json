@@ -1,0 +1,97 @@
+{
+    "name": "Zubora_05_Google_Sheets_Sync",
+    "nodes": [
+        {
+            "parameters": {
+                "pollTimes": {
+                    "item": [
+                        {
+                            "mode": "everyMinute"
+                        }
+                    ]
+                },
+                "documentId": {
+                    "__rl": true,
+                    "value": "YOUR_GOOGLE_SHEET_ID",
+                    "mode": "id"
+                },
+                "sheetName": {
+                    "__rl": true,
+                    "value": "Form Responses 1",
+                    "mode": "name"
+                },
+                "options": {}
+            },
+            "name": "Google Sheets Trigger",
+            "type": "n8n-nodes-base.googleSheetsTrigger",
+            "typeVersion": 1,
+            "position": [
+                250,
+                300
+            ],
+            "credentials": {
+                "googleSheetsTrigger": {
+                    "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+                    "name": "Google Sheets account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "functionCode": "// Map Google Sheet columns to Database columns\n// Modify these keys match your actual Google Form Question Titles\nconst row = $input.item.json;\n\n// Helpers\nconst toArray = (str) => str ? str.split(/[,、]/).map(s => s.trim()) : [];\nconst mapSkill = (val) => {\n  if (!val) return 'beginner';\n  if (val.includes('上級')) return 'advanced';\n  if (val.includes('普通')) return 'intermediate';\n  return 'beginner';\n};\nconst mapComplexity = (val) => {\n  if (!val) return 'quick';\n  if (val.includes('こだわり')) return 'elaborate';\n  if (val.includes('普通')) return 'normal';\n  return 'quick';\n};\nconst mapFrequency = (val) => {\n  if (!val) return 'weekly';\n  if (val.includes('3回')) return '3_times_week';\n  if (val.includes('毎日')) return 'daily';\n  return 'weekly';\n};\n\n// Assumed Column Names (CHANGE THESE TO MATCH YOUR SHEET)\n// Example: 'LINE User ID', '苦手な食べ物', '料理スキル', etc.\n\nreturn {\n  json: {\n    line_user_id: row['LINE User ID'] || row['User ID'] || row['ID'], // Must match your sheet header\n    display_name: 'Zubora User',\n    \n    // Zubora Specific\n    cooking_skill_level: mapSkill(row['料理スキル']),\n    recipe_complexity: mapComplexity(row['レシピの好み']),\n    servings_per_cook: parseInt(row['作る量'] || '1', 10),\n    purpose: toArray(row['目標']),\n    dislike_foods: toArray(row['苦手な食材']),\n    shopping_frequency: mapFrequency(row['献立の配信頻度'])\n  }\n};"
+            },
+            "name": "Map Columns",
+            "type": "n8n-nodes-base.function",
+            "typeVersion": 1,
+            "position": [
+                450,
+                300
+            ]
+        },
+        {
+            "parameters": {
+                "operation": "executeQuery",
+                "query": "SELECT upsert_zubora_user(\n  $1, $2, $3, $4, $5, $6, $7, $8\n);",
+                "arguments": "={{$json.line_user_id}}, {{$json.display_name}}, {{$json.cooking_skill_level}}, {{$json.recipe_complexity}}, {{$json.servings_per_cook}}, {{$json.purpose}}, {{$json.dislike_foods}}, {{$json.shopping_frequency}}"
+            },
+            "name": "Upsert via Helper",
+            "type": "n8n-nodes-base.postgres",
+            "typeVersion": 1,
+            "position": [
+                650,
+                300
+            ],
+            "credentials": {
+                "postgres": {
+                    "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+                    "name": "Postgres account"
+                }
+            },
+            "notes": "Uses the upsert_zubora_user helper function created earlier"
+        }
+    ],
+    "connections": {
+        "Google Sheets Trigger": {
+            "main": [
+                [
+                    {
+                        "node": "Map Columns",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Map Columns": {
+            "main": [
+                [
+                    {
+                        "node": "Upsert via Helper",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    }
+}
