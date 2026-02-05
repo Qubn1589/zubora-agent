@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ずぼら飯エージェント - 設定リダイレクト</title>
+    <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f8f9fa;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #ff9f43;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .message {
+            color: #333;
+            font-size: 16px;
+            margin-bottom: 15px;
+        }
+
+        .manual-link {
+            font-size: 14px;
+            color: #007bff;
+            text-decoration: none;
+            display: none;
+            /* Shown if basic redirect fails or takes too long */
+        }
+    </style>
+  <script type="module" crossorigin src="../../../assets/zubora-CCWET3hF.js"></script>
+  <link rel="modulepreload" crossorigin href="../../../assets/modulepreload-polyfill-B5Qt9EMX.js">
+</head>
+
+<body>
+    <div class="loader"></div>
+    <div class="message" id="status-message">初期設定フォームへ移動しています...</div>
+    <a href="#" id="manual-link" class="manual-link" target="_blank">ページが開かない場合はこちら</a>
+
+</body>
+
+</html>
